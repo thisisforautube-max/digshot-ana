@@ -1,0 +1,285 @@
+#!/usr/bin/env python3
+"""👗 디그샷 ANA — 여성 성인 옷 85·90 세일 5곳 통합 수집 스크립트
+
+브랜드별 수집 모듈(scrapers/*.py)을 독립 실행해 한 곳이 실패해도 나머지는 살아남게 하고,
+85·90 계열 사이즈 재고가 1개 이상 있는 할인 상품만 모아 data.json / prev_day_snapshot.json / thumbs/ 를 만든다.
+
+사용
+----
+    python3 scrape.py                  # data.json 갱신 (prev_day_snapshot.json 은 유지)
+    python3 scrape.py --finalize-day   # + prev_day_snapshot.json 을 이번 수집본으로 갱신
+    python3 scrape.py --only spao,mixxo   # 특정 브랜드만 (개발용)
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import time
+import traceback
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+ROOT = Path(__file__).resolve().parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from scrapers import common, mixxo, onon, roem, sistina, spao  # noqa: E402
+from scrapers.common import (  # noqa: E402
+    KST, THUMB_DIR, compute_specials, log, make_snapshot, prune_thumbs, snapshot_map,
+)
+
+# (모듈, key, 표시 이름, 정렬 순서)
+MODULES = [
+    (sistina, "sistina", "시스티나"),
+    (roem, "roem", "로엠"),
+    (onon, "onon", "온앤온"),
+    (spao, "spao", "스파오"),
+    (mixxo, "mixxo", "미쏘"),
+]
+
+BRAND_ORDER = [m[1] for m in MODULES]
+BRAND_NAME = {m[1]: m[2] for m in MODULES}
+
+CRITERIA = {
+    "common": "여성 85·90 계열 사이즈(85·085·088·090·55·66·S·M·S_01·M_02) 중 실재고 1개 이상인 할인(정가>판매가) 상품만 · 카드의 사이즈 칩은 재고 있는 85·90계열 사이즈만 표기(수량 숫자 미표기) · 할인율은 정가 대비 판매가 기준이며 쿠폰·최적가가 더 낮으면 별도 표기",
+    "sistina": "IDFmall 본선(cate_no=219) · 업로드 2026-08~12만 · 사이즈 55=85·66=90 · 상세 JSON-LD InStock만 · 날짜는 업로드 월(일은 1일로 표기)",
+    "roem": "로엠 세일(/category/sale/4683/) · 업로드 2026-08↑만 · 사이즈 085=85·088·090=90 · JSON-LD InStock만 · 날짜는 업로드 월(일은 1일로 표기)",
+    "onon": "라운지비 온앤온(cate_no=42) · 2026 시즌코드만 · 사이즈 S_01·55=85·M_02·66=90 · JSON-LD InStock만 · 최적할인가는 쿠폰가로 별도 표기 · 날짜는 업로드 월(일은 1일로 표기)",
+    "spao": "스파오 기간할인 우먼(2605000005) · 판매개시 2026-08↑만 · 사이즈 S=85·M=90 실재고(sellPossQty>0) · 판매가(sellprice)와 쿠폰 최적가(finalDcPrice) 구분 · 날짜는 판매개시일",
+    "mixxo": "미쏘 특가(전부 2026-11~12 최신) · 판매중 · 사이즈 S=85·M=90 실재고(sellPossQty>0) · 판매가(sellprice)와 쿠폰 최적가(finalDcPrice) 구분 · 날짜는 판매개시일",
+}
+
+
+def _load_json(path: Path) -> Optional[Dict[str, Any]]:
+    if not path.exists():
+        return None
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except Exception as e:  # noqa: BLE001
+        log(f"  [warn] {path.name} 읽기 실패: {e}")
+        return None
+
+
+def _normalize(p: Dict[str, Any], key: str) -> Optional[Dict[str, Any]]:
+    """브랜드 모듈 반환값을 공통 스키마로 정리."""
+    try:
+        pid = str(p.get("id") or "").strip()
+        name = common.clean_text(p.get("name"))
+        price = int(p.get("price") or 0)
+        if not pid or not name or price <= 0:
+            return None
+        old = p.get("old")
+        old = int(old) if old is not None and int(old) > price else None
+        disc = p.get("discount")
+        if disc is None and old:
+            disc = common.pct(old, price)
+        if disc is not None:
+            disc = round(float(disc), 1)
+        final_price = p.get("final_price")
+        if final_price is not None:
+            final_price = int(final_price)
+            if final_price >= price:
+                final_price = None
+        final_disc = p.get("final_discount")
+        if final_disc is None and final_price and old:
+            final_disc = common.pct(old, final_price)
+        if final_disc is not None:
+            final_disc = round(float(final_disc), 1)
+        sizes = list(p.get("sizes") or [])
+        tags = list(p.get("size_tags") or [])
+        tags = [t for t in ("85", "90") if t in tags]
+        if not tags:
+            return None
+        date = str(p.get("date") or "")
+        if date and len(date) != 10:
+            date = ""
+        return {
+            "id": pid,
+            "brand": key,
+            "brand_name": BRAND_NAME.get(key, p.get("brand_name") or key),
+            "name": name,
+            "price": price,
+            "old": old,
+            "discount": disc,
+            "saving": (old - price) if old else None,
+            "final_price": final_price,
+            "final_discount": final_disc,
+            "sizes": sizes,
+            "size_tags": tags,
+            "url": p.get("url") or "",
+            "img": p.get("img") or "",
+            "thumb": f"thumbs/{pid}.jpg",
+            "date": date,
+            "date_precision": p.get("date_precision") or "",
+        }
+    except Exception as e:  # noqa: BLE001
+        log(f"  [normalize err] {p.get('id')} {e}")
+        return None
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    ap = argparse.ArgumentParser(description="👗 디그샷 ANA — 여성 85·90 세일 통합 수집")
+    ap.add_argument("--finalize-day", action="store_true",
+                    help="prev_day_snapshot.json 을 이번 수집본으로 갱신(매일 18시 최종 실행용)")
+    ap.add_argument("--only", default="", help="쉼표로 구분한 브랜드 key 만 수집 (개발용)")
+    ap.add_argument("--no-thumbs", action="store_true", help="썸네일 다운로드 생략")
+    ap.add_argument("--out-dir", default=str(ROOT))
+    args = ap.parse_args(argv)
+
+    out_dir = Path(args.out_dir).resolve()
+    out_dir.mkdir(parents=True, exist_ok=True)
+    data_path = out_dir / "data.json"
+    prev_path = out_dir / "prev_day_snapshot.json"
+
+    now = datetime.now(KST)
+    log(f"[digshot-ana] collect start {now:%Y-%m-%d %H:%M:%S} KST (finalize={args.finalize_day})")
+
+    prev_snap = _load_json(prev_path)
+    prev_products = snapshot_map(prev_snap)
+    p_label = (prev_snap or {}).get("label") or ""
+
+    only = [x.strip() for x in args.only.split(",") if x.strip()]
+    products: List[Dict[str, Any]] = []
+    warnings: List[str] = []
+    brand_counts: Dict[str, int] = {}
+    by_brand_notes: Dict[str, Any] = {}
+    t_all = time.time()
+
+    for mod, key, label in MODULES:
+        if only and key not in only:
+            continue
+        t0 = time.time()
+        try:
+            res = mod.scrape()
+            n_in = len(res)
+            n_ok = 0
+            for p in res:
+                q = _normalize(p, key)
+                if q:
+                    products.append(q)
+                    n_ok += 1
+            brand_counts[key] = n_ok
+            by_brand_notes[key] = {
+                "name": label,
+                "count": n_ok,
+                "scraped": n_in,
+                "seconds": round(time.time() - t0, 1),
+            }
+            log(f"== {label}: {n_ok}개 (수집 {n_in}개 · {time.time() - t0:.0f}s)")
+        except Exception as e:  # noqa: BLE001
+            msg = f"{label}: 수집 실패 — {repr(e)[:160]}"
+            warnings.append(msg)
+            brand_counts[key] = 0
+            by_brand_notes[key] = {"name": label, "count": 0, "error": repr(e)[:160],
+                                   "seconds": round(time.time() - t0, 1)}
+            log(f"!! {msg}")
+            log(traceback.format_exc(limit=2))
+
+    if not only:
+        for k in BRAND_ORDER:
+            if k not in brand_counts:
+                warnings.append(f"{BRAND_NAME[k]}: 수집 결과 없음")
+        for h in common.blocked_hosts():
+            warnings.append(f"{h}: Cafe24 봇확인(challenge) 감지 — 이번 실행에서 수집 중단")
+
+    # 중복 id 제거
+    seen = set()
+    uniq_products: List[Dict[str, Any]] = []
+    for p in products:
+        if p["id"] in seen:
+            continue
+        seen.add(p["id"])
+        uniq_products.append(p)
+    products = uniq_products
+
+    # 정렬: 할인율 높은순 → 가격 낮은순 → id
+    products.sort(key=lambda p: (
+        0 if p.get("discount") is not None else 1,
+        -(p.get("discount") or 0), p["price"], p["id"],
+    ))
+
+    # 특이사항 (직전 최종 스냅샷 대비 누적)
+    sp_new, sp_drops, sp_ups, sp_gone = compute_specials(products, prev_products, prev_snap)
+
+    # 썸네일
+    if not args.no_thumbs:
+        log("[썸네일] 확보 중…")
+        t0 = time.time()
+
+        def th_work(p: Dict[str, Any]) -> None:
+            ok = common.save_thumb(p["id"], p.get("img") or "", ua=common.UA_DESKTOP)
+            if not ok:
+                p["thumb"] = ""
+            elif not (THUMB_DIR / f"{p['id']}.jpg").exists():
+                p["thumb"] = ""
+
+        todo = [p for p in products if p.get("img")]
+        with ThreadPoolExecutor(max_workers=8) as ex:
+            list(ex.map(th_work, todo))
+        for p in products:
+            if p.get("thumb") and not (THUMB_DIR / f"{p['id']}.jpg").exists():
+                p["thumb"] = ""
+        for g in sp_gone:
+            if g.get("thumb") and not (THUMB_DIR / f"{Path(g['thumb']).name}").exists():
+                g["thumb"] = ""
+        n_have = sum(1 for p in products if p.get("thumb"))
+        log(f"  썸네일 {n_have}/{len(products)}개 ({time.time() - t0:.0f}s)")
+
+    counts = {
+        "total": len(products),
+        "by_brand": {k: brand_counts.get(k, 0) for k in BRAND_ORDER},
+        "with85": sum(1 for p in products if "85" in (p.get("size_tags") or [])),
+        "with90": sum(1 for p in products if "90" in (p.get("size_tags") or [])),
+        "both": sum(1 for p in products if {"85", "90"} <= set(p.get("size_tags") or [])),
+        "discount_known": sum(1 for p in products if p.get("discount") is not None),
+        "final_offers": sum(1 for p in products if p.get("final_price")),
+        "withThumb": sum(1 for p in products if p.get("thumb")),
+        "new": len(sp_new),
+        "drops": len(sp_drops),
+        "ups": len(sp_ups),
+        "gone": len(sp_gone),
+    }
+    payload = {
+        "schema": 1,
+        "app": "디그샷 ANA",
+        "generated_at": f"{now:%Y-%m-%d %H:%M} KST",
+        "generated_at_iso": now.isoformat(timespec="seconds"),
+        "prev_label": p_label or f"{now.month}/{now.day} {now:%H:%M} 최종",
+        "count": len(products),
+        "counts": counts,
+        "brands": [{"key": k, "name": BRAND_NAME[k], "count": brand_counts.get(k, 0)} for k in BRAND_ORDER],
+        "criteria": CRITERIA,
+        "warnings": warnings,
+        "brand_stats": by_brand_notes,
+        "specials": {"new": sp_new, "drops": sp_drops, "ups": sp_ups, "gone": sp_gone},
+        "products": products,
+    }
+    data_path.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    log(f"data.json 저장: {counts['total']}개 · 85 {counts['with85']} · 90 {counts['with90']} · "
+        f"둘다 {counts['both']} · 쿠폰가 {counts['final_offers']} · 신규 {counts['new']} · "
+        f"인하 {counts['drops']} · 인상 {counts['ups']} · 품절 {counts['gone']}")
+
+    # 스냅샷: 첫 실행이거나 --finalize-day 일 때 갱신
+    if args.finalize_day or prev_snap is None:
+        snap = make_snapshot(products, now, final=True)
+        prev_path.write_text(json.dumps(snap, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        log(f"prev_day_snapshot.json 갱신: {snap['captured_at']} ({snap['count']}개)")
+    else:
+        log(f"prev_day_snapshot.json 유지: {prev_snap.get('label')} ({prev_snap.get('count')}개)")
+
+    # 썸네일 정리
+    if not args.no_thumbs and products:
+        keep = [p["id"] for p in products] + [g["id"] for g in sp_gone]
+        prune_thumbs(keep)
+
+    if warnings:
+        log("경고: " + " | ".join(warnings))
+    log(f"[digshot-ana] done in {time.time() - t_all:.0f}s — {len(products)}개")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
