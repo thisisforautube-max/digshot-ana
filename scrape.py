@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""👗 디그샷 ANA — 여성 성인 옷 85·90 세일 5곳 통합 수집 스크립트
+"""👗 디그샷 ANA — 여성 성인 옷 85·90·F(프리) 세일 5곳 통합 수집 스크립트
 
 브랜드별 수집 모듈(scrapers/*.py)을 독립 실행해 한 곳이 실패해도 나머지는 살아남게 하고,
-85·90 계열 사이즈 재고가 1개 이상 있는 할인 상품만 모아 data.json / prev_day_snapshot.json / thumbs/ 를 만든다.
+85·90 계열 또는 프리/원사이즈(F) 재고가 1개 이상 있는 할인 상품만 모아 data.json / prev_day_snapshot.json / thumbs/ 를 만든다.
 
 사용
 ----
@@ -26,7 +26,7 @@ ROOT = Path(__file__).resolve().parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from scrapers import common, mixxo, onon, roem, sistina, spao  # noqa: E402
+from scrapers import common, mixxo, musinsa, onon, roem, sistina, spao  # noqa: E402
 from scrapers.common import (  # noqa: E402
     KST, THUMB_DIR, compute_specials, log, make_snapshot, prune_thumbs, snapshot_map,
 )
@@ -38,18 +38,20 @@ MODULES = [
     (onon, "onon", "온앤온"),
     (spao, "spao", "스파오"),
     (mixxo, "mixxo", "미쏘"),
+    (musinsa, "musinsa", "무신사 스탠다드 우먼"),
 ]
 
 BRAND_ORDER = [m[1] for m in MODULES]
 BRAND_NAME = {m[1]: m[2] for m in MODULES}
 
 CRITERIA = {
-    "common": "여성 85·90 계열 사이즈(85·085·088·090·55·66·S·M·S_01·M_02) 중 실재고 1개 이상인 할인(정가>판매가) 상품만 · 카드의 사이즈 칩은 재고 있는 85·90계열 사이즈만 표기(수량 숫자 미표기) · 할인율은 정가 대비 판매가 기준이며 쿠폰·최적가가 더 낮으면 별도 표기",
-    "sistina": "IDFmall 본선(cate_no=219) · 업로드 2026-08~12만 · 사이즈 55=85·66=90 · 상세 JSON-LD InStock만 · 날짜는 업로드 월(일은 1일로 표기)",
-    "roem": "로엠 세일(/category/sale/4683/) · 업로드 2026-08↑만 · 사이즈 085=85·088·090=90 · JSON-LD InStock만 · 날짜는 업로드 월(일은 1일로 표기)",
-    "onon": "라운지비 온앤온(cate_no=42) · 2026 시즌코드만 · 사이즈 S_01·55=85·M_02·66=90 · JSON-LD InStock만 · 최적할인가는 쿠폰가로 별도 표기 · 날짜는 업로드 월(일은 1일로 표기)",
-    "spao": "스파오 기간할인 우먼(2605000005) · 판매개시 2026-08↑만 · 사이즈 S=85·M=90 실재고(sellPossQty>0) · 판매가(sellprice)와 쿠폰 최적가(finalDcPrice) 구분 · 날짜는 판매개시일",
-    "mixxo": "미쏘 특가(전부 2026-11~12 최신) · 판매중 · 사이즈 S=85·M=90 실재고(sellPossQty>0) · 판매가(sellprice)와 쿠폰 최적가(finalDcPrice) 구분 · 날짜는 판매개시일",
+    "common": "여성 85·90 계열 사이즈(85·085·088·090·55·66·S·M·S_01·M_02) 또는 프리/원사이즈(FREE·F·ONE SIZE·OS·프리·원사이즈·단일) 중 실재고 1개 이상인 할인(정가>판매가) 상품만 · 카드의 사이즈 칩은 재고 있는 사이즈만 표기(수량 숫자 미표기 · 프리/원사이즈는 F로 표기) · 할인율은 정가 대비 판매가 기준이며 쿠폰·최적가가 더 낮으면 별도 표기",
+    "sistina": "IDFmall 본선(cate_no=219) · 업로드 2026-08~12만 · 사이즈 55=85·66=90·프리(FREE)=F · 상세 JSON-LD InStock만 · 상세 최적할인가(공개 다운로드 쿠폰 반영)=쿠폰가로 별도 표기 · 날짜는 업로드 월(일은 1일로 표기)",
+    "roem": "로엠 세일(/category/sale/4683/) · 업로드 2026-08↑만 · 사이즈 085=85·088·090=90·프리(FREE)=F · JSON-LD InStock만 · 상세 최적할인가(공개 다운로드 쿠폰 반영)=쿠폰가로 별도 표기 · 날짜는 업로드 월(일은 1일로 표기)",
+    "onon": "라운지비 온앤온(cate_no=42) · 2026 시즌코드만 · 사이즈 S_01·55=85·M_02·66=90·프리(FREE)=F · JSON-LD InStock만 · 최적할인가는 쿠폰가로 별도 표기 · 날짜는 업로드 월(일은 1일로 표기)",
+    "spao": "스파오 기간할인 우먼(2605000005) · 판매개시 2026-08↑만 · 사이즈 S=85·M=90·FREE=F 실재고(sellPossQty>0) · 판매가(sellprice)와 쿠폰 최적가(finalDcPrice) 구분 · 날짜는 판매개시일",
+    "mixxo": "미쏘 특가(전부 2026-11~12 최신) · 판매중 · 사이즈 S=85·M=90·FREE=F 실재고(sellPossQty>0) · 판매가(sellprice)와 쿠폰 최적가(finalDcPrice) 구분 · 날짜는 판매개시일",
+    "musinsa": "무신사 스탠다드 우먼 세일(브랜드 musinsastandardwoman) + 무신사 스탠다드 아울렛 여성(category=107) · 할인율 40%↑ · 여성·공용만(남성 전용 제외) · 사이즈 S=85·M=90·FREE=F · 바지 숫자 24·25·26=85, 27·28=90 실재고 · 쿠폰(couponPrice·finalPrice)가 판매가보다 낮으면 별도 표기 · 날짜는 목록 API에 없음",
 }
 
 
@@ -90,7 +92,7 @@ def _normalize(p: Dict[str, Any], key: str) -> Optional[Dict[str, Any]]:
             final_disc = round(float(final_disc), 1)
         sizes = list(p.get("sizes") or [])
         tags = list(p.get("size_tags") or [])
-        tags = [t for t in ("85", "90") if t in tags]
+        tags = [t for t in ("85", "90", "F") if t in tags]
         if not tags:
             return None
         date = str(p.get("date") or "")
@@ -233,7 +235,9 @@ def main(argv: Optional[List[str]] = None) -> int:
         "by_brand": {k: brand_counts.get(k, 0) for k in BRAND_ORDER},
         "with85": sum(1 for p in products if "85" in (p.get("size_tags") or [])),
         "with90": sum(1 for p in products if "90" in (p.get("size_tags") or [])),
+        "withF": sum(1 for p in products if "F" in (p.get("size_tags") or [])),
         "both": sum(1 for p in products if {"85", "90"} <= set(p.get("size_tags") or [])),
+        "onlyF": sum(1 for p in products if set(p.get("size_tags") or []) == {"F"}),
         "discount_known": sum(1 for p in products if p.get("discount") is not None),
         "final_offers": sum(1 for p in products if p.get("final_price")),
         "withThumb": sum(1 for p in products if p.get("thumb")),
@@ -259,6 +263,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     }
     data_path.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     log(f"data.json 저장: {counts['total']}개 · 85 {counts['with85']} · 90 {counts['with90']} · "
+        f"F {counts['withF']}(F만 {counts['onlyF']}) · "
         f"둘다 {counts['both']} · 쿠폰가 {counts['final_offers']} · 신규 {counts['new']} · "
         f"인하 {counts['drops']} · 인상 {counts['ups']} · 품절 {counts['gone']}")
 

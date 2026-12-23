@@ -35,12 +35,17 @@ PAGE_SIZE = 100
 
 
 def _family(label: str) -> str:
+    if common.is_free_size(label):
+        return "F"
     t = re.sub(r"\s+", "", str(label or "")).upper()
     if t == "S":
         return "85"
     if t in ("M", "90"):
         return "90"
     return ""
+
+
+_TAG_ORDER = {"85": 0, "90": 1, "F": 2}
 
 
 def _sold_out(x: Dict[str, Any]) -> bool:
@@ -149,15 +154,18 @@ def scrape() -> List[Dict[str, Any]]:
         seen = set()
         for s in in_stock:
             b = _family(s)
-            if not b or s.upper() in seen:
+            if not b:
                 continue
-            seen.add(s.upper())
-            picked.append((s, b))
+            disp = "F" if b == "F" else s   # 프리사이즈 라벨은 모두 F로 표기
+            if disp.upper() in seen:
+                continue
+            seen.add(disp.upper())
+            picked.append((disp, b))
         if not picked:
             continue
-        picked.sort(key=lambda t: (t[1] != "85", t[0].upper()))
+        picked.sort(key=lambda t: (_TAG_ORDER.get(t[1], 9), t[0].upper()))
         sizes = [s for s, _ in picked]
-        tags = sorted({b for _, b in picked}, key=lambda v: (v != "85", v))
+        tags = sorted({b for _, b in picked}, key=lambda v: (_TAG_ORDER.get(v, 9), v))
 
         old = int(x.get("orgSellprice") or 0)
         price = int(x.get("sellprice") or 0)
@@ -186,5 +194,5 @@ def scrape() -> List[Dict[str, Any]]:
             "date": common.iso_date_from_ts(x.get("sellStartTs")) or "",
             "date_precision": "day",
         })
-    common.log(f"  [스파오] 최종 {len(products)}개 (85·90 재고)")
+    common.log(f"  [스파오] 최종 {len(products)}개 (85·90·F 재고)")
     return products

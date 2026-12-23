@@ -1,9 +1,9 @@
-/* 👗 디그샷 ANA PWA Service Worker
+/* 👗 디그샷 ANA PWA Service Worker (v2: 사이즈 칩 통일·F 프리사이즈 필터)
  * - data.json : network-first (최신 데이터 우선, 오프라인일 때 캐시)
  * - 페이지/정적 파일 : network-first for navigation, cache-first for others
  * - 외부 이미지/CDN 은 그대로 통과
  */
-var CACHE_NAME = 'digshot-ana-pwa-v1';
+var CACHE_NAME = 'digshot-ana-pwa-v2';
 var APP_SHELL = [
   './',
   './index.html',

@@ -283,6 +283,39 @@ def pct(old: Optional[int], price: Optional[int]) -> Optional[float]:
     return None
 
 
+# ---------------------------------------------------------------------------
+# 프리사이즈 / 원사이즈 판별 (표시 라벨은 모두 "F")
+# ---------------------------------------------------------------------------
+_FREE_EXACT = {
+    "FREE", "F", "FREESIZE", "ONE", "ONESIZE", "OS", "O/S",
+    "프리", "프리사이즈", "원사이즈", "단일", "단일사이즈", "000",
+}
+
+
+def is_free_size(label: Any) -> bool:
+    """프리사이즈·원사이즈 라벨인지 판별한다.
+
+    예: FREE, FREE_00, FREE(999), F, F(999), ONE SIZE, ONE, OS, 프리, 프리사이즈,
+        원사이즈, 단일, 단일사이즈, 000.
+    숫자 사이즈(S(085)·090·55·66 등)나 XS/L/XL 과는 겹치지 않는다.
+    """
+    if label is None:
+        return False
+    s = clean_text(label)
+    if not s:
+        return False
+    t = re.sub(r"\(.*?\)", "", s)            # FREE(999) → FREE
+    t = re.sub(r"[\s_\-/]+", "", t).upper()   # ONE SIZE → ONESIZE, FREE_00 → FREE00
+    if not t:
+        return False
+    if t in _FREE_EXACT:
+        return True
+    base = re.sub(r"\d+$", "", t)             # FREE00 / F00 → FREE / F
+    if base and base != t and base in _FREE_EXACT:
+        return True
+    return False
+
+
 def ym_from_url(url: str) -> str:
     """Cafe24 상품 이미지 경로의 업로드 연월 (/web/product/medium/202612/...) → '202612'."""
     m = re.search(r"/web/product/[a-z]+/(\d{6})/", str(url or ""))
@@ -344,6 +377,24 @@ def cafe24_in_stock_sizes(html: str) -> List[str]:
             seen.add(k)
             out.append(s)
     return out
+
+
+# ---------------------------------------------------------------------------
+# Cafe24 상세 HTML → 최적할인가(공개·다운로드 쿠폰 반영가)
+# ---------------------------------------------------------------------------
+def cafe24_optimum_price(html: str) -> Optional[int]:
+    """상세 HTML의 '최적할인가'(span_optimum_discount_price) — 공개 다운로드 쿠폰 반영가.
+
+    예: 로엠 '[Welcome] 20% 쿠폰'·시스티나 '12월 신상 10%' 등 상품 상세에 공개된
+    다운로드 쿠폰을 적용했을 때의 가격. 없으면 None.
+    """
+    m = re.search(r'id="span_optimum_discount_price"[^>]*>\s*([\d,]+)', html or "")
+    if not m:
+        return None
+    try:
+        return int(m.group(1).replace(",", ""))
+    except ValueError:
+        return None
 
 
 # ---------------------------------------------------------------------------

@@ -62,13 +62,18 @@ def _parse_list(html: str) -> List[Dict[str, Any]]:
 
 
 def _family(label: str) -> str:
-    """온앤온 사이즈 → 85/90 계열. S_01·55=85, M_02·66=90."""
+    """온앤온 사이즈 → 85/90/F 계열. S_01·55=85, M_02·66=90, FREE=프리(F)."""
+    if common.is_free_size(label):
+        return "F"
     t = re.sub(r"\s+", "", str(label or "")).upper()
     if t in ("55", "S_01") or t.startswith("S_"):
         return "85"
     if t in ("66", "M_02") or t.startswith("M_"):
         return "90"
     return ""
+
+
+_TAG_ORDER = {"85": 0, "90": 1, "F": 2}
 
 
 def _detail_in_stock(pn: str) -> List[str]:
@@ -115,15 +120,18 @@ def scrape() -> List[Dict[str, Any]]:
         seen = set()
         for s in in_stock:
             b = _family(s)
-            if not b or s.upper() in seen:
+            if not b:
                 continue
-            seen.add(s.upper())
-            picked.append((s, b))
+            disp = "F" if b == "F" else s   # 프리사이즈 라벨은 모두 F로 표기
+            if disp.upper() in seen:
+                continue
+            seen.add(disp.upper())
+            picked.append((disp, b))
         if not picked:
             continue
-        picked.sort(key=lambda x: (x[1] != "85", x[0].upper()))
+        picked.sort(key=lambda x: (_TAG_ORDER.get(x[1], 9), x[0].upper()))
         sizes = [s for s, _ in picked]
-        tags = sorted({b for _, b in picked}, key=lambda x: (x != "85", x))
+        tags = sorted({b for _, b in picked}, key=lambda x: (_TAG_ORDER.get(x, 9), x))
         old, price = int(it["custom"]), int(it["price"])
         opt: Optional[int] = it.get("opt")
         final_price = opt if (opt and opt < price) else None
@@ -145,5 +153,5 @@ def scrape() -> List[Dict[str, Any]]:
             "date": date or "",
             "date_precision": "month" if date else "",
         })
-    common.log(f"  [온앤온] 최종 {len(products)}개 (85·90 재고)")
+    common.log(f"  [온앤온] 최종 {len(products)}개 (85·90·F 재고)")
     return products

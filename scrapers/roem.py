@@ -58,7 +58,9 @@ def _parse_list(html: str) -> List[Dict[str, Any]]:
 
 
 def _family(label: str) -> str:
-    """로엠 사이즈 → 85/90 계열. 085=85, 088=90(M), 090=90."""
+    """로엠 사이즈 → 85/90/F 계열. 085=85, 088=90(M), 090=90, FREE=프리(F)."""
+    if common.is_free_size(label):
+        return "F"
     t = re.sub(r"\s+", "", str(label or "")).upper()
     if "085" in t:
         return "85"
@@ -75,11 +77,15 @@ def _family(label: str) -> str:
     return ""
 
 
-def _detail_in_stock(pn: str) -> List[str]:
+_TAG_ORDER = {"85": 0, "90": 1, "F": 2}
+
+
+def _detail_in_stock(pn: str):
+    """상세 HTML → (InStock 사이즈 라벨 목록, 최적할인가 or None)."""
     html = common.http_get(DETAIL_URL.format(pn=pn), impersonate=IMPERSONATE)
     if not html:
-        return []
-    return common.cafe24_in_stock_sizes(html)
+        return [], None
+    return common.cafe24_in_stock_sizes(html), common.cafe24_optimum_price(html)
 
 
 def scrape() -> List[Dict[str, Any]]:
@@ -107,7 +113,7 @@ def scrape() -> List[Dict[str, Any]]:
     common.log(f"  [로엠] 할인+2026-08↑ 후보 {len(cands)}개 → 상세 확인")
 
     def work(it: Dict[str, Any]) -> None:
-        it["in_stock"] = _detail_in_stock(it["pn"])
+        it["in_stock"], it["optimum"] = _detail_in_stock(it["pn"])
 
     with ThreadPoolExecutor(max_workers=8) as ex:
         list(ex.map(work, cands))
@@ -119,16 +125,21 @@ def scrape() -> List[Dict[str, Any]]:
         seen = set()
         for s in in_stock:
             b = _family(s)
-            if not b or s.upper() in seen:
+            if not b:
                 continue
-            seen.add(s.upper())
-            picked.append((s, b))
+            disp = "F" if b == "F" else s   # 프리사이즈 라벨은 모두 F로 표기
+            if disp.upper() in seen:
+                continue
+            seen.add(disp.upper())
+            picked.append((disp, b))
         if not picked:
             continue
-        picked.sort(key=lambda x: (x[1] != "85", x[0].upper()))
+        picked.sort(key=lambda x: (_TAG_ORDER.get(x[1], 9), x[0].upper()))
         sizes = [s for s, _ in picked]
-        tags = sorted({b for _, b in picked}, key=lambda x: (x != "85", x))
+        tags = sorted({b for _, b in picked}, key=lambda x: (_TAG_ORDER.get(x, 9), x))
         old, price = int(it["custom"]), int(it["price"])
+        opt = it.get("optimum")
+        final_price = int(opt) if (opt and int(opt) < price) else None
         date = common.ym_to_date(it["ym"]) if it["ym"] else None
         products.append({
             "id": f"roem_{it['pn']}",
@@ -138,6 +149,8 @@ def scrape() -> List[Dict[str, Any]]:
             "price": price,
             "old": old,
             "discount": common.pct(old, price),
+            "final_price": final_price,
+            "final_discount": common.pct(old, final_price) if final_price else None,
             "sizes": sizes,
             "size_tags": tags,
             "url": f"https://www.roem.com/product/detail.html?product_no={it['pn']}",
@@ -145,5 +158,5 @@ def scrape() -> List[Dict[str, Any]]:
             "date": date or "",
             "date_precision": "month" if date else "",
         })
-    common.log(f"  [로엠] 최종 {len(products)}개 (85·90 재고)")
+    common.log(f"  [로엠] 최종 {len(products)}개 (85·90·F 재고)")
     return products
