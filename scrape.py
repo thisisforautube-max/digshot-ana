@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""👗 디그샷 ANA — 여성 성인 옷 85·90·F(프리) 세일 5곳 통합 수집 스크립트
+"""👗 디그샷 ANA — 여성 성인 옷 85·90·F(프리) 세일 7곳 통합 수집 스크립트
 
 브랜드별 수집 모듈(scrapers/*.py)을 독립 실행해 한 곳이 실패해도 나머지는 살아남게 하고,
 85·90 계열 또는 프리/원사이즈(F) 재고가 1개 이상 있는 할인 상품만 모아 data.json / prev_day_snapshot.json / thumbs/ 를 만든다.
@@ -26,7 +26,7 @@ ROOT = Path(__file__).resolve().parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from scrapers import common, mixxo, musinsa, onon, roem, sistina, spao  # noqa: E402
+from scrapers import common, itmichaa, mixxo, musinsa, onon, roem, sistina, spao  # noqa: E402
 from scrapers.common import (  # noqa: E402
     KST, THUMB_DIR, compute_specials, log, make_snapshot, prune_thumbs, snapshot_map,
 )
@@ -39,6 +39,7 @@ MODULES = [
     (spao, "spao", "스파오"),
     (mixxo, "mixxo", "미쏘"),
     (musinsa, "musinsa", "무신사 스탠다드 우먼"),
+    (itmichaa, "itmichaa", "잇미샤"),
 ]
 
 BRAND_ORDER = [m[1] for m in MODULES]
@@ -52,6 +53,7 @@ CRITERIA = {
     "spao": "스파오 기간할인 우먼(2605000005) · 판매개시 2026-08↑만 · 사이즈 S=85·M=90·FREE=F 실재고(sellPossQty>0) · 판매가(sellprice)와 쿠폰 최적가(finalDcPrice) 구분 · 날짜는 판매개시일",
     "mixxo": "미쏘 특가(전부 2026-11~12 최신) · 판매중 · 사이즈 S=85·M=90·FREE=F 실재고(sellPossQty>0) · 판매가(sellprice)와 쿠폰 최적가(finalDcPrice) 구분 · 날짜는 판매개시일",
     "musinsa": "무신사 스탠다드 우먼 세일(브랜드 musinsastandardwoman) + 무신사 스탠다드 아울렛 여성(category=107) · 할인율 40%↑ · 여성·공용만(남성 전용 제외) · 사이즈 S=85·M=90·FREE=F · 바지 숫자 24·25·26=85, 27·28=90 실재고 · 쿠폰(couponPrice·finalPrice)가 판매가보다 낮으면 별도 표기 · 날짜는 목록 API에 없음",
+    "itmichaa": "시선인터내셔널 공식몰 sisun.com ITMICHAA 아울렛(상위카테고리 2117) · 제조연월 2026.01 이후만(25' 시즌오프 등 오래된 재고·제조연월 없는 잡화 제외) · 사이즈 5(55)=85·6(66)=90·F(FREE)=F (4(44)·7(77)·신발 사이즈 제외 · 카드 표기는 55·66·F) · 옵션 API limitQty>0 실재고 · 상세 공개 다운로드 쿠폰(전상품 10%·아울렛 시즌오프 +10/+20% 등) 반영 최대혜택가=쿠폰가로 별도 표기 · 같은 이름·가격 중복 등록(리오더·다른 컬러)은 제조연월 최신 것 하나로 병합 · 판매개시일 미제공(날짜 없음)",
 }
 
 
@@ -275,8 +277,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     else:
         log(f"prev_day_snapshot.json 유지: {prev_snap.get('label')} ({prev_snap.get('count')}개)")
 
-    # 썸네일 정리
-    if not args.no_thumbs and products:
+    # 썸네일 정리 (--only 로 일부 브랜드만 돌릴 때는 다른 브랜드 썸네일을 지우지 않는다)
+    if not args.no_thumbs and products and not only:
         keep = [p["id"] for p in products] + [g["id"] for g in sp_gone]
         prune_thumbs(keep)
 
