@@ -1,9 +1,9 @@
-/* 👗 디그샷 ANA PWA Service Worker (v3: 잇미샤 7번째 브랜드 추가)
+/* 👗 디그샷 ANA PWA Service Worker (v4: 사이즈 칩 최소 폭 확대 — 삼성 인터넷 강제 다크모드 S·L 반전 수정 · color-scheme 메타 · v3: 잇미샤 7번째 브랜드 추가)
  * - data.json : network-first (최신 데이터 우선, 오프라인일 때 캐시)
  * - 페이지/정적 파일 : network-first for navigation, cache-first for others
  * - 외부 이미지/CDN 은 그대로 통과
  */
-var CACHE_NAME = 'digshot-ana-pwa-v3';
+var CACHE_NAME = 'digshot-ana-pwa-v4';
 var APP_SHELL = [
   './',
   './index.html',
