@@ -1,9 +1,9 @@
-/* 👗 디그샷 ANA PWA Service Worker (v5: 기본 정렬 최근 등록·시작순)
+/* 👗 디그샷 ANA PWA Service Worker (v6: 특이사항 상단 '추가됨' 시각 한 줄 · 기본 정렬 최근 등록·시작순)
  * - data.json : network-first (최신 데이터 우선, 오프라인일 때 캐시)
  * - 페이지/정적 파일 : network-first for navigation, cache-first for others
  * - 외부 이미지/CDN 은 그대로 통과
  */
-var CACHE_NAME = 'digshot-ana-pwa-v5';
+var CACHE_NAME = 'digshot-ana-pwa-v6';
 var APP_SHELL = [
   './',
   './index.html',
