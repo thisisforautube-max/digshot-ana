@@ -365,9 +365,9 @@ h1{font-size:17px;font-weight:800;letter-spacing:-.02em;margin:0;white-space:now
     <div class="sort-search-row">
       <div class="select-wrap sort">
         <select id="sortSel" aria-label="정렬 기준">
-          <option value="disc">할인율 높은순</option>
           <option value="date_new">최근 등록·시작순</option>
           <option value="date_old">오래된 등록·시작순</option>
+          <option value="disc">할인율 높은순</option>
           <option value="low">가격 낮은순</option>
           <option value="high">가격 높은순</option>
         </select>
@@ -393,8 +393,8 @@ h1{font-size:17px;font-weight:800;letter-spacing:-.02em;margin:0;white-space:now
 (function () {
   'use strict';
 
-  var SORT_KEY = 'digshot_ana_sort';
-  var SORT_ORDER = ['disc', 'date_new', 'date_old', 'low', 'high'];
+  var SORT_KEY = 'digshot_ana_sort_v2';
+  var SORT_ORDER = ['date_new', 'date_old', 'disc', 'low', 'high'];
   var SORT_LABEL = {
     disc: '할인율 높은순', date_new: '최근 등록·시작순', date_old: '오래된 등록·시작순',
     low: '가격 낮은순', high: '가격 높은순'
@@ -404,8 +404,8 @@ h1{font-size:17px;font-weight:800;letter-spacing:-.02em;margin:0;white-space:now
   function loadSort() {
     try {
       var v = sessionStorage.getItem(SORT_KEY);
-      return SORT_ORDER.indexOf(v) >= 0 ? v : 'disc';
-    } catch (e) { return 'disc'; }
+      return SORT_ORDER.indexOf(v) >= 0 ? v : 'date_new';
+    } catch (e) { return 'date_new'; }
   }
   function saveSort() {
     try { sessionStorage.setItem(SORT_KEY, state.sort); } catch (e) {}
@@ -856,7 +856,7 @@ h1{font-size:17px;font-weight:800;letter-spacing:-.02em;margin:0;white-space:now
     state.size = '';
     state.disc = 0;
     state.query = '';
-    state.sort = 'disc';
+    state.sort = 'date_new';
     state.limit = PAGE_SIZE;
     saveSort();
     el.brand.value = '';
@@ -894,7 +894,7 @@ h1{font-size:17px;font-weight:800;letter-spacing:-.02em;margin:0;white-space:now
   });
   el.sort.addEventListener('change', function () {
     var v = el.sort.value;
-    state.sort = SORT_ORDER.indexOf(v) >= 0 ? v : 'disc';
+    state.sort = SORT_ORDER.indexOf(v) >= 0 ? v : 'date_new';
     state.limit = PAGE_SIZE;
     saveSort();
     render();
