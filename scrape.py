@@ -47,7 +47,7 @@ BRAND_NAME = {m[1]: m[2] for m in MODULES}
 
 CRITERIA = {
     "common": "여성 85·90 계열 사이즈(85·085·088·090·55·66·S·M·S_01·M_02) 또는 프리/원사이즈(FREE·F·ONE SIZE·OS·프리·원사이즈·단일) 중 실재고 1개 이상인 할인(정가>판매가) 상품만 · 카드의 사이즈 칩은 재고 있는 사이즈만 표기(수량 숫자 미표기 · 프리/원사이즈는 F로 표기) · 할인율은 정가 대비 판매가 기준이며 쿠폰·최적가가 더 낮으면 별도 표기",
-    "sistina": "IDFmall 본선(cate_no=219) · 업로드 2026-08~12만 · 사이즈 55=85·66=90·프리(FREE)=F · 상세 JSON-LD InStock만 · 상세 최적할인가(공개 다운로드 쿠폰 반영)=쿠폰가로 별도 표기 · 날짜는 업로드 월(일은 1일로 표기)",
+    "sistina": "IDFmall 본선(cate_no=219) · 업로드 2026-08~12만 · 사이즈 55=85·66=90·프리(FREE)=F · 상세 JSON-LD InStock만 · 상세 최적할인가(공개 다운로드 쿠폰 반영)=쿠폰가로 별도 표기 · 날짜는 업로드 월(일은 1일로 표기) · 패밀리세일(family.idfmall.co.kr, 입장코드 IDF, 2026-12-27 마감 · 별도 가입·일반몰 쿠폰/마일리지 미적용)은 시스티나 특가(4016)+SISTINA 신상품(219)에서 업로드 월 제한 없이 할인 중·85/90/F 재고만 수집해 '패밀리세일' 딱지로 구분",
     "roem": "로엠 세일(/category/sale/4683/) · 업로드 2026-08↑만 · 사이즈 085=85·088·090=90·프리(FREE)=F · JSON-LD InStock만 · 상세 최적할인가(공개 다운로드 쿠폰 반영)=쿠폰가로 별도 표기 · 날짜는 업로드 월(일은 1일로 표기)",
     "onon": "라운지비 온앤온(cate_no=42) · 2026 시즌코드만 · 사이즈 S_01·55=85·M_02·66=90·프리(FREE)=F · JSON-LD InStock만 · 최적할인가는 쿠폰가로 별도 표기 · 날짜는 업로드 월(일은 1일로 표기)",
     "spao": "스파오 기간할인 우먼(2605000005) · 판매개시 2026-08↑만 · 사이즈 S=85·M=90·FREE=F 실재고(sellPossQty>0) · 판매가(sellprice)와 쿠폰 최적가(finalDcPrice) 구분 · 날짜는 판매개시일",
@@ -100,7 +100,7 @@ def _normalize(p: Dict[str, Any], key: str) -> Optional[Dict[str, Any]]:
         date = str(p.get("date") or "")
         if date and len(date) != 10:
             date = ""
-        return {
+        out = {
             "id": pid,
             "brand": key,
             "brand_name": BRAND_NAME.get(key, p.get("brand_name") or key),
@@ -119,6 +119,12 @@ def _normalize(p: Dict[str, Any], key: str) -> Optional[Dict[str, Any]]:
             "date": date,
             "date_precision": p.get("date_precision") or "",
         }
+        if p.get("family_sale"):
+            out["family_sale"] = True
+            out["sale_label"] = p.get("sale_label") or "패밀리세일"
+            out["sale_code"] = p.get("sale_code") or ""
+            out["sale_end"] = p.get("sale_end") or ""
+        return out
     except Exception as e:  # noqa: BLE001
         log(f"  [normalize err] {p.get('id')} {e}")
         return None
@@ -299,6 +305,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         "discount_known": sum(1 for p in products if p.get("discount") is not None),
         "final_offers": sum(1 for p in products if p.get("final_price")),
         "withThumb": sum(1 for p in products if p.get("thumb")),
+        "family_sale": sum(1 for p in products if p.get("family_sale")),
         "new": len(sp_new),
         "drops": len(sp_drops),
         "ups": len(sp_ups),
@@ -326,7 +333,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     log(f"data.json 저장: {counts['total']}개 · 85 {counts['with85']} · 90 {counts['with90']} · "
         f"F {counts['withF']}(F만 {counts['onlyF']}) · "
         f"둘다 {counts['both']} · 쿠폰가 {counts['final_offers']} · 신규 {counts['new']} · "
-        f"인하 {counts['drops']} · 인상 {counts['ups']} · 품절 {counts['gone']}")
+        f"인하 {counts['drops']} · 인상 {counts['ups']} · 품절 {counts['gone']} · 패밀리세일 {counts['family_sale']}")
 
     # 스냅샷: 첫 실행이거나 --finalize-day 일 때 갱신
     if args.finalize_day or prev_snap is None:

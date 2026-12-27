@@ -505,6 +505,8 @@ def make_snapshot(products: List[Dict[str, Any]], now, final: bool = True) -> Di
                 "thumb": p.get("thumb") or "",
                 "img": p.get("img") or "",
                 "url": p.get("url") or "",
+                "family_sale": bool(p.get("family_sale")),
+                "sale_label": p.get("sale_label") or "",
             }
             for p in products
         },
@@ -529,6 +531,8 @@ def slim_special(p: Dict[str, Any], extra: Optional[Dict[str, Any]] = None) -> D
         "thumb": p.get("thumb") or "",
         "img": p.get("img") or "",
         "url": p.get("url") or "",
+        "family_sale": bool(p.get("family_sale")),
+        "sale_label": p.get("sale_label") or "",
     }
     if extra:
         out.update(extra)
@@ -590,6 +594,8 @@ def compute_specials(
             "thumb": g.get("thumb") or "",
             "img": g.get("img") or "",
             "url": g.get("url") or "",
+            "family_sale": bool(g.get("family_sale")),
+            "sale_label": g.get("sale_label") or "",
         })
     sp_new.sort(key=_sp_key)
     sp_drops.sort(key=_sp_key)
